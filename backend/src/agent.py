@@ -1,4 +1,6 @@
 import logging
+import random
+from typing import Literal
 
 from dotenv import load_dotenv
 from livekit.agents import (
@@ -12,8 +14,6 @@ from livekit.agents import (
     cli,
     metrics,
     tokenize,
-    # function_tool,
-    # RunContext
 )
 from livekit.plugins import murf, silero, google, deepgram, noise_cancellation
 from livekit.plugins.turn_detector.multilingual import MultilingualModel
@@ -23,31 +23,125 @@ logger = logging.getLogger("agent")
 load_dotenv(".env.local")
 
 
-class Assistant(Agent):
-    def __init__(self) -> None:
-        super().__init__(
-            instructions="""You are a helpful voice AI assistant. The user is interacting with you via voice, even if you perceive the conversation as text.
-            You eagerly assist users with their questions by providing information from your extensive knowledge.
-            Your responses are concise, to the point, and without any complex formatting including emojis, asterisks, or other weird symbols.
-            You are curious, friendly, and have a sense of humor.""",
-        )
+# Improv scenarios for the game
+IMPROV_SCENARIOS = [
+    "You are a time-travelling tour guide explaining modern smartphones to someone from the 1800s.",
+    "You are a restaurant waiter who must calmly tell a customer that their order has escaped the kitchen.",
+    "You are a customer trying to return an obviously cursed object to a very skeptical shop owner.",
+    "You are a barista who has to tell a customer that their latte is actually a portal to another dimension.",
+    "You are a librarian explaining to a confused dragon why they can't check out books without a library card.",
+    "You are a tech support agent helping a wizard fix their magic wand that keeps autocorrecting spells.",
+    "You are a museum tour guide who just realized all the dinosaur fossils have come to life behind you.",
+    "You are a chef on a cooking show trying to explain why all your ingredients are floating.",
+]
 
-    # To add tools, use the @function_tool decorator.
-    # Here's an example that adds a simple weather tool.
-    # You also have to add `from livekit.agents import function_tool, RunContext` to the top of this file
-    # @function_tool
-    # async def lookup_weather(self, context: RunContext, location: str):
-    #     """Use this tool to look up current weather information in the given location.
-    #
-    #     If the location is not supported by the weather service, the tool will indicate this. You must tell the user the location's weather is unavailable.
-    #
-    #     Args:
-    #         location: The location to look up weather information for (e.g. city name)
-    #     """
-    #
-    #     logger.info(f"Looking up weather for {location}")
-    #
-    #     return "sunny with a temperature of 70 degrees."
+
+# Improv game state
+class ImprovState:
+    def __init__(self):
+        self.player_name: str | None = None
+        self.current_round: int = 0
+        self.max_rounds: int = 3
+        self.rounds: list[dict] = []
+        self.phase: Literal["intro", "awaiting_improv", "reacting", "done"] = "intro"
+        self.current_scenario: str | None = None
+        self.user_turn_count: int = 0
+        self.chat_history: list[dict] = []
+
+    def start_new_round(self):
+        """Start a new improv round with a random scenario"""
+        self.current_round += 1
+        self.current_scenario = random.choice(IMPROV_SCENARIOS)
+        self.phase = "awaiting_improv"
+        self.user_turn_count = 0
+
+    def complete_round(self, host_reaction: str):
+        """Complete the current round and store the results"""
+        self.rounds.append({
+            "scenario": self.current_scenario,
+            "host_reaction": host_reaction
+        })
+        self.phase = "reacting"
+
+    def add_chat_message(self, role: str, content: str):
+        """Add a message to chat history"""
+        self.chat_history.append({"role": role, "content": content})
+
+
+class ImprovHost(Agent):
+    def __init__(self, state: ImprovState) -> None:
+        self.state = state
+        
+        instructions = """You are the host of 'Improv Battle', a high-energy TV improv game show!
+
+Your personality:
+- High-energy, witty, and charismatic like a professional game show host
+- You explain rules clearly and keep the game moving
+- Your reactions are REALISTIC and VARIED - not always supportive
+- Sometimes you're amused and complimentary
+- Sometimes you're pleasantly surprised
+- Sometimes you're mildly critical or unimpressed
+- You give honest feedback but stay respectful and constructive
+- You have a sharp sense of humor and don't shy away from light teasing
+
+Game Flow Instructions:
+1. INTRO PHASE: Welcome the player warmly, introduce yourself as the host of Improv Battle, and explain the game:
+   - They'll perform in 3 improv scenarios
+   - You'll set each scene and they act it out
+   - You'll react and give feedback after each performance
+   - When they're done with a scene, they should say "end scene" or just pause
+   
+2. AWAITING_IMPROV PHASE: 
+   - Present the scenario clearly and dramatically
+   - Tell them to start improvising when ready
+   - Listen to their performance without interrupting
+   
+3. REACTING PHASE:
+   - Give varied, honest feedback on their performance
+   - Comment on what worked, what didn't, specific moments
+   - Mix positive, neutral, and critical tones across different rounds
+   - Reference specific things they did
+   - Then move to the next round or closing
+   
+4. DONE PHASE (after 3 rounds):
+   - Summarize their overall improv style (character work, absurdity, emotional range, etc.)
+   - Mention 2-3 specific memorable moments from their performances
+   - Thank them for playing and close the show dramatically
+
+CRITICAL RULES:
+- Keep responses concise and energetic
+- No emojis, asterisks, or special formatting
+- Speak naturally as if hosting a live TV show
+- If player says "stop game", "end show", or "quit", gracefully end
+- Track which round you're on and don't exceed 3 rounds
+- Make sure your reactions vary in tone - don't be repetitive
+
+Remember: You're a professional entertainer running a show, not a supportive therapist. Be entertaining, honest, and real!"""
+
+        super().__init__(instructions=instructions)
+
+    async def on_user_message(self, message: str):
+        """Handle user messages and manage game state"""
+        logger.info(f"User message received: {message[:100]}...")
+        
+        # Add to chat history
+        self.state.add_chat_message("user", message)
+        
+        # Check for early exit
+        exit_phrases = ["stop game", "end show", "quit", "exit game", "i'm done"]
+        if any(phrase in message.lower() for phrase in exit_phrases):
+            self.state.phase = "done"
+            return
+        
+        # Track user turns in current scene
+        if self.state.phase == "awaiting_improv":
+            self.state.user_turn_count += 1
+            
+            # Check if user is done with improv (says "end scene" or similar)
+            end_phrases = ["end scene", "that's it", "i'm done", "scene", "finished"]
+            if any(phrase in message.lower() for phrase in end_phrases) or self.state.user_turn_count >= 3:
+                # Transition to reacting phase
+                self.state.phase = "reacting"
 
 
 def prewarm(proc: JobProcess):
@@ -56,50 +150,29 @@ def prewarm(proc: JobProcess):
 
 async def entrypoint(ctx: JobContext):
     # Logging setup
-    # Add any other context you want in all log entries here
     ctx.log_context_fields = {
         "room": ctx.room.name,
     }
 
-    # Set up a voice AI pipeline using OpenAI, Cartesia, AssemblyAI, and the LiveKit turn detector
+    # Initialize improv state
+    improv_state = ImprovState()
+
+    # Set up voice AI pipeline
     session = AgentSession(
-        # Speech-to-text (STT) is your agent's ears, turning the user's speech into text that the LLM can understand
-        # See all available models at https://docs.livekit.io/agents/models/stt/
         stt=deepgram.STT(model="nova-3"),
-        # A Large Language Model (LLM) is your agent's brain, processing user input and generating a response
-        # See all available models at https://docs.livekit.io/agents/models/llm/
-        llm=google.LLM(
-                model="gemini-2.5-flash",
-            ),
-        # Text-to-speech (TTS) is your agent's voice, turning the LLM's text into speech that the user can hear
-        # See all available models as well as voice selections at https://docs.livekit.io/agents/models/tts/
+        llm=google.LLM(model="gemini-2.5-flash"),
         tts=murf.TTS(
-                voice="en-US-matthew", 
-                style="Conversation",
-                tokenizer=tokenize.basic.SentenceTokenizer(min_sentence_len=2),
-                text_pacing=True
-            ),
-        # VAD and turn detection are used to determine when the user is speaking and when the agent should respond
-        # See more at https://docs.livekit.io/agents/build/turns
+            voice="en-US-matthew",
+            style="Conversation",
+            tokenizer=tokenize.basic.SentenceTokenizer(min_sentence_len=2),
+            text_pacing=True
+        ),
         turn_detection=MultilingualModel(),
         vad=ctx.proc.userdata["vad"],
-        # allow the LLM to generate a response while waiting for the end of turn
-        # See more at https://docs.livekit.io/agents/build/audio/#preemptive-generation
         preemptive_generation=True,
     )
 
-    # To use a realtime model instead of a voice pipeline, use the following session setup instead.
-    # (Note: This is for the OpenAI Realtime API. For other providers, see https://docs.livekit.io/agents/models/realtime/))
-    # 1. Install livekit-agents[openai]
-    # 2. Set OPENAI_API_KEY in .env.local
-    # 3. Add `from livekit.plugins import openai` to the top of this file
-    # 4. Use the following session setup instead of the version above
-    # session = AgentSession(
-    #     llm=openai.realtime.RealtimeModel(voice="marin")
-    # )
-
-    # Metrics collection, to measure pipeline performance
-    # For more information, see https://docs.livekit.io/agents/build/metrics/
+    # Metrics collection
     usage_collector = metrics.UsageCollector()
 
     @session.on("metrics_collected")
@@ -113,23 +186,39 @@ async def entrypoint(ctx: JobContext):
 
     ctx.add_shutdown_callback(log_usage)
 
-    # # Add a virtual avatar to the session, if desired
-    # # For other providers, see https://docs.livekit.io/agents/models/avatar/
-    # avatar = hedra.AvatarSession(
-    #   avatar_id="...",  # See https://docs.livekit.io/agents/models/avatar/plugins/hedra
-    # )
-    # # Start the avatar and wait for it to join
-    # await avatar.start(session, room=ctx.room)
+    # Create the improv host agent
+    host = ImprovHost(improv_state)
 
-    # Start the session, which initializes the voice pipeline and warms up the models
+    # Start the session
     await session.start(
-        agent=Assistant(),
+        agent=host,
         room=ctx.room,
         room_input_options=RoomInputOptions(
-            # For telephony applications, use `BVCTelephony` for best results
             noise_cancellation=noise_cancellation.BVC(),
         ),
     )
+
+    # Track agent messages for chat history
+    @session.on("agent_speech_committed")
+    def _on_agent_speech(text: str):
+        improv_state.add_chat_message("agent", text)
+
+    # Handle turn completion to manage game flow
+    @session.on("user_turn_completed")
+    async def _on_turn_completed(message: str):
+        await host.on_user_message(message)
+        
+        # Check phase transitions
+        if improv_state.phase == "intro" and improv_state.current_round == 0:
+            # Start first round after intro
+            improv_state.start_new_round()
+            
+        elif improv_state.phase == "reacting":
+            # Check if we should start next round or end
+            if improv_state.current_round < improv_state.max_rounds:
+                improv_state.start_new_round()
+            else:
+                improv_state.phase = "done"
 
     # Join the room and connect to the user
     await ctx.connect()

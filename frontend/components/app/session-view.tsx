@@ -91,16 +91,27 @@ export const SessionView = ({
   }, [messages]);
 
   return (
-    <section className="bg-background relative z-10 h-full w-full overflow-hidden" {...props}>
-      {/* Chat Transcript */}
-      <div
-        className={cn(
-          'fixed inset-0 grid grid-cols-1 grid-rows-1',
-          !chatOpen && 'pointer-events-none'
-        )}
-      >
-        <Fade top className="absolute inset-x-4 top-0 h-40" />
-        <ScrollArea ref={scrollAreaRef} className="px-4 pt-40 pb-[150px] md:px-6 md:pb-[180px]">
+    <section className="relative h-full w-full overflow-hidden bg-black" {...props}>
+      {/* Game show stage background - highest priority */}
+      <div className="absolute inset-0 z-0 bg-gradient-to-b from-purple-900 via-red-900 to-black">
+        <div className="absolute top-0 left-1/4 w-64 h-64 bg-yellow-500/10 rounded-full blur-3xl animate-pulse" />
+        <div className="absolute top-0 right-1/4 w-64 h-64 bg-orange-500/10 rounded-full blur-3xl animate-pulse" />
+      </div>
+
+      {/* Stage curtain borders */}
+      <div className="absolute top-0 left-0 w-24 h-full bg-gradient-to-r from-red-900/60 to-transparent opacity-80 z-5" />
+      <div className="absolute top-0 right-0 w-24 h-full bg-gradient-to-l from-red-900/60 to-transparent opacity-80 z-5" />
+
+      {/* Chat Transcript - Always visible with game show theme */}
+      <div className="fixed inset-0 grid grid-cols-1 grid-rows-1 z-10 pointer-events-none">
+        <div className="absolute inset-x-4 top-0 h-32 bg-gradient-to-b from-black/80 to-transparent z-10" />
+        <ScrollArea ref={scrollAreaRef} className="px-4 pt-32 pb-[150px] md:px-6 md:pb-[180px] pointer-events-auto">
+          <div className="mx-auto max-w-2xl mb-4 text-center">
+            <h2 className="text-2xl font-bold bg-gradient-to-r from-yellow-400 to-orange-500 bg-clip-text text-transparent mb-1">
+              IMPROV BATTLE - LIVE
+            </h2>
+            <p className="text-sm text-yellow-300/80">Chat History</p>
+          </div>
           <ChatTranscript
             hidden={!chatOpen}
             messages={messages}
@@ -120,8 +131,8 @@ export const SessionView = ({
         {appConfig.isPreConnectBufferEnabled && (
           <PreConnectMessage messages={messages} className="pb-4" />
         )}
-        <div className="bg-background relative mx-auto max-w-2xl pb-3 md:pb-12">
-          <Fade bottom className="absolute inset-x-0 top-0 h-4 -translate-y-full" />
+        <div className="relative mx-auto max-w-2xl pb-3 md:pb-12 bg-black/40 backdrop-blur-sm rounded-t-2xl px-4 pt-4">
+          <div className="absolute inset-x-0 top-0 h-4 -translate-y-full bg-gradient-to-b from-transparent to-black/40" />
           <AgentControlBar controls={controls} onChatOpenChange={setChatOpen} />
         </div>
       </MotionBottom>
